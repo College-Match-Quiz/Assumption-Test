@@ -9,8 +9,22 @@ SECRET_KEY = 'django-insecure-key-for-dev'
 DEBUG = True
 ALLOWED_HOSTS = ['localhost', '127.0.0.1', '[::1]']
 SCORECARD_API_KEY = os.environ.get('SCORECARD_API_KEY', '')
-OPENAI_API_KEY = os.environ.get('OPENAI_API_KEY', '')
-OPENAI_MODEL = os.environ.get('OPENAI_MODEL', 'gpt-4o-mini')
+AI_API_KEY = os.environ.get('AI_API_KEY') or os.environ.get('OPENAI_API_KEY', '')
+_LEGACY_OPENAI_CONFIG = not os.environ.get('AI_API_KEY') and bool(os.environ.get('OPENAI_API_KEY'))
+AI_API_BASE_URL = (
+    os.environ.get('AI_API_BASE_URL')
+    or os.environ.get('OPENAI_BASE_URL')
+    or (
+        'https://api.openai.com/v1'
+        if _LEGACY_OPENAI_CONFIG
+        else 'https://generativelanguage.googleapis.com/v1beta/openai'
+    )
+)
+AI_MODEL = (
+    os.environ.get('AI_MODEL')
+    or os.environ.get('OPENAI_MODEL')
+    or ('gpt-4o-mini' if _LEGACY_OPENAI_CONFIG else 'gemini-3.8-flash')
+)
 
 INSTALLED_APPS = [
     'django.contrib.admin',

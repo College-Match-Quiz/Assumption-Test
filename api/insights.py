@@ -6,7 +6,7 @@ from urllib.request import Request, urlopen
 from django.conf import settings
 
 
-OPENAI_CHAT_COMPLETIONS_URL = 'https://api.openai.com/v1/chat/completions'
+DEFAULT_AI_API_BASE_URL = 'https://api.openai.com/v1'
 OPENAI_TIMEOUT_SECONDS = 20
 MAX_INSIGHT_MATCHES = 5
 ALLOWED_PREFERENCES = {
@@ -87,12 +87,22 @@ def _clean_matches(matches):
     return cleaned
 
 
+<<<<<<< Updated upstream
 def generate_fit_insights(preferences, track, pain_points, matches, importance=None):
     api_key = getattr(settings, 'OPENAI_API_KEY', '')
+=======
+def generate_fit_insights(preferences, track, pain_points, matches):
+    api_key = getattr(settings, 'AI_API_KEY', '') or getattr(settings, 'OPENAI_API_KEY', '')
+>>>>>>> Stashed changes
     if not api_key:
         raise AIInsightError(
-            'AI insights are not configured. Add OPENAI_API_KEY to your local .env file and restart the server.'
+            'AI insights are not configured. Add AI_API_KEY to your local .env file and restart the server.'
         )
+    api_base_url = (
+        getattr(settings, 'AI_API_BASE_URL', '')
+        or getattr(settings, 'OPENAI_BASE_URL', '')
+        or DEFAULT_AI_API_BASE_URL
+    )
 
     if not isinstance(preferences, dict):
         raise AIInsightError('The quiz preferences are invalid.')
@@ -141,7 +151,10 @@ def generate_fit_insights(preferences, track, pain_points, matches, importance=N
         'matches': cleaned_matches,
     }
     request_body = {
-        'model': getattr(settings, 'OPENAI_MODEL', 'gpt-4o-mini'),
+        'model': (
+            getattr(settings, 'AI_MODEL', '')
+            or getattr(settings, 'OPENAI_MODEL', 'gpt-4o-mini')
+        ),
         'messages': [
             {
                 'role': 'system',
@@ -162,7 +175,7 @@ def generate_fit_insights(preferences, track, pain_points, matches, importance=N
         'temperature': 0.3,
     }
     request = Request(
-        OPENAI_CHAT_COMPLETIONS_URL,
+        f'{api_base_url.rstrip("/")}/chat/completions',
         data=json.dumps(request_body).encode('utf-8'),
         headers={
             'Authorization': f'Bearer {api_key}',
@@ -176,24 +189,25 @@ def generate_fit_insights(preferences, track, pain_points, matches, importance=N
             data = json.loads(response.read().decode('utf-8'))
     except HTTPError as error:
         raise AIInsightError(
-            f'OpenAI could not generate fit insights (HTTP {error.code}). Check the API configuration and try again.'
+            f'The AI provider could not generate fit insights (HTTP {error.code}). '
+            'Check the API configuration and try again.'
         ) from error
     except (URLError, TimeoutError) as error:
-        raise AIInsightError('OpenAI could not be reached in time. Please try again.') from error
+        raise AIInsightError('The AI provider could not be reached in time. Please try again.') from error
     except (json.JSONDecodeError, UnicodeDecodeError) as error:
-        raise AIInsightError('OpenAI returned an unreadable response. Please try again.') from error
+        raise AIInsightError('The AI provider returned an unreadable response. Please try again.') from error
 
     try:
         content = data['choices'][0]['message']['content']
         parsed = json.loads(content)
         raw_insights = parsed['insights']
     except (KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
-        raise AIInsightError('OpenAI returned an unexpected insight response. Please try again.') from error
+        raise AIInsightError('The AI provider returned an unexpected insight response. Please try again.') from error
 
     expected_ids = {match['id'] for match in cleaned_matches}
     insights = {}
     if not isinstance(raw_insights, list):
-        raise AIInsightError('OpenAI returned an unexpected insight response. Please try again.')
+        raise AIInsightError('The AI provider returned an unexpected insight response. Please try again.')
     for item in raw_insights:
         if not isinstance(item, dict):
             continue
@@ -202,5 +216,5 @@ def generate_fit_insights(preferences, track, pain_points, matches, importance=N
         if match_id in expected_ids and isinstance(insight, str) and insight.strip():
             insights[match_id] = insight.strip()[:1000]
     if set(insights) != expected_ids:
-        raise AIInsightError('OpenAI could not return an insight for every match. Please try again.')
+        raise AIInsightError('The AI provider could not return an insight for every match. Please try again.')
     return insights

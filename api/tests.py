@@ -540,7 +540,7 @@ class AIInsightTests(APITestCase):
 		self.assertEqual(response.data['insights'], {'101': 'A small-campus fit.'})
 		generate.assert_called_once_with({'states': ['NY', 'MA']}, 'freshman', [], matches, {'cost': 5})
 
-	@override_settings(OPENAI_API_KEY='')
+	@override_settings(AI_API_KEY='', OPENAI_API_KEY='')
 	def test_ai_insights_report_missing_key(self):
 		response = self.client.post('/api/insights/', {
 			'preferences': {},
@@ -548,9 +548,9 @@ class AIInsightTests(APITestCase):
 		}, format='json')
 
 		self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
-		self.assertIn('OPENAI_API_KEY', response.data['detail'])
+		self.assertIn('AI_API_KEY', response.data['detail'])
 
-	@override_settings(OPENAI_API_KEY='')
+	@override_settings(AI_API_KEY='', OPENAI_API_KEY='')
 	def test_ai_insights_are_rate_limited(self):
 		self.client.defaults['REMOTE_ADDR'] = '198.51.100.77'
 		payload = {
@@ -566,7 +566,11 @@ class AIInsightTests(APITestCase):
 			[status.HTTP_503_SERVICE_UNAVAILABLE] * 5 + [status.HTTP_429_TOO_MANY_REQUESTS],
 		)
 
-	@override_settings(OPENAI_API_KEY='test-key', OPENAI_MODEL='test-model')
+	@override_settings(
+		AI_API_KEY='test-key',
+		AI_API_BASE_URL='https://example.test/v1/',
+		AI_MODEL='test-model',
+	)
 	def test_ai_service_sends_limited_quiz_context_and_parses_response(self):
 		class FakeResponse:
 			def __enter__(self):
@@ -608,6 +612,7 @@ class AIInsightTests(APITestCase):
 			)
 
 		request = urlopen.call_args.args[0]
+		self.assertEqual(request.full_url, 'https://example.test/v1/chat/completions')
 		payload = json.loads(request.data)
 		user_context = json.loads(payload['messages'][1]['content'])
 		self.assertEqual(insights, {'101': 'Its enrollment is within your preferred range.'})
