@@ -4,6 +4,7 @@ import json
 from math import ceil
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from django.conf import settings
@@ -11,7 +12,7 @@ from django.core.cache import cache
 
 
 API_URL = 'https://api.data.gov/ed/collegescorecard/v1/schools'
-CACHE_KEY = 'college_scorecard_schools_v1'
+CACHE_KEY = 'college_scorecard_schools_v3'
 CACHE_TTL_SECONDS = 12 * 60 * 60
 PROGRAM_CACHE_KEY_PREFIX = 'college_scorecard_programs_v1'
 PAGE_SIZE = 100
@@ -22,6 +23,7 @@ FIELDS = ','.join((
     'school.name',
     'school.city',
     'school.state',
+    'school.school_url',
     'school.locale',
     'school.ownership',
     'school.operating',
@@ -31,6 +33,8 @@ FIELDS = ','.join((
     'latest.cost.avg_net_price.public',
     'latest.cost.avg_net_price.private',
     'latest.admissions.admission_rate.overall',
+    'latest.admissions.sat_scores.average.overall',
+    'latest.admissions.act_scores.midpoint.cumulative',
 ))
 PROGRAM_FIELDS = ','.join((
     'id',
@@ -205,6 +209,30 @@ def _campus_setting(locale):
     return None
 
 
+def _school_website(value):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    website = value.strip()
+    if website.startswith('//'):
+        return None
+    if not website.lower().startswith(('http://', 'https://')):
+        if ':' in website.split('/', 1)[0]:
+            return None
+        website = f'https://{website}'
+    try:
+        parsed = urlsplit(website)
+    except ValueError:
+        return None
+    if (
+        parsed.scheme.lower() not in {'http', 'https'}
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+    ):
+        return None
+    return website
+
+
 def normalize_school(record):
     ownership = _number(record.get('school.ownership'))
     public_net_price = _number(record.get('latest.cost.avg_net_price.public'))
@@ -221,6 +249,7 @@ def normalize_school(record):
     return {
         'id': record.get('id'),
         'name': name.strip(),
+        'website_url': _school_website(record.get('school.school_url')),
         'location': ', '.join(location_parts),
         'state': state.strip().upper() if isinstance(state, str) and state.strip() else None,
         'setting': _campus_setting(record.get('school.locale')),
@@ -229,4 +258,6 @@ def normalize_school(record):
         'tuition_in_state': _number(record.get('latest.cost.tuition.in_state')),
         'tuition_out_state': _number(record.get('latest.cost.tuition.out_of_state')),
         'admit_rate': _number(record.get('latest.admissions.admission_rate.overall')),
+        'sat_average': _number(record.get('latest.admissions.sat_scores.average.overall')),
+        'act_midpoint': _number(record.get('latest.admissions.act_scores.midpoint.cumulative')),
     }

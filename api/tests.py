@@ -13,6 +13,7 @@ from .scorecard import (
 	ScorecardError,
 	get_program_school_codes,
 	get_scorecard_schools,
+	normalize_school,
 )
 
 
@@ -58,6 +59,81 @@ class CollegeMatchTests(APITestCase):
 		self.assertIn('Student population is within your preferred size', matches[0]['matching_factors'])
 		large_match = next(match for match in matches if match['id'] == self.large_class.id)
 		self.assertIn('Student population is above your preferred size', large_match['mismatches'])
+
+	def test_size_scores_differ_for_colleges_within_the_selected_limit(self):
+		small_campus = College.objects.create(
+			name='Small Campus',
+			location='East',
+			setting='urban',
+			class_size_avg=3000,
+		)
+		medium_campus = College.objects.create(
+			name='Medium Campus',
+			location='West',
+			setting='urban',
+			class_size_avg=12000,
+		)
+		response = self.client.post('/api/match/', {
+			'preferences': {'student_size_max': 15000},
+			'weights': {
+				'academics': 0,
+				'campus': 1,
+				'cost': 0,
+				'social': 0,
+				'practical': 0,
+			},
+		}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		matches = {match['id']: match for match in response.data['matches']}
+		self.assertGreater(
+			matches[small_campus.id]['match_percentage'],
+			matches[medium_campus.id]['match_percentage'],
+		)
+
+	def test_missing_local_major_data_is_not_reported_as_a_mismatch(self):
+		response = self.client.post('/api/match/', {
+			'preferences': {'majors': ['Engineering']},
+		}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		match = next(
+			match for match in response.data['matches']
+			if match['id'] == self.small_class.id
+		)
+		self.assertIn('Program data is unavailable in this local record', match['matching_factors'])
+		self.assertNotIn('Does not offer preferred majors', match['mismatches'])
+
+	def test_budget_scores_differ_for_colleges_within_the_selected_limit(self):
+		lower_cost = College.objects.create(
+			name='Lower Cost College',
+			location='East',
+			setting='urban',
+			net_price_estimate=10000,
+		)
+		near_budget = College.objects.create(
+			name='Near Budget College',
+			location='West',
+			setting='urban',
+			net_price_estimate=25000,
+		)
+		response = self.client.post('/api/match/', {
+			'preferences': {'max_tuition': 30000},
+			'weights': {
+				'academics': 0,
+				'campus': 0,
+				'cost': 1,
+				'social': 0,
+				'practical': 0,
+			},
+		}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		matches = {match['id']: match for match in response.data['matches']}
+		self.assertGreater(
+			matches[lower_cost.id]['match_percentage'],
+			matches[near_budget.id]['match_percentage'],
+		)
 
 	def test_minimum_campus_size_preference_matches_large_enrollment(self):
 		large_campus = College.objects.create(
@@ -200,6 +276,7 @@ class CollegeMatchTests(APITestCase):
 			{
 				'id': 101,
 				'school.name': 'Small City College',
+				'school.school_url': 'www.smallcity.edu/',
 				'school.city': 'Boston',
 				'school.state': 'MA',
 				'school.locale': 11,
@@ -242,6 +319,7 @@ class CollegeMatchTests(APITestCase):
 		self.assertEqual(response.data['source'], 'college_scorecard')
 		self.assertEqual(response.data['matches'][0]['id'], 101)
 		self.assertEqual(response.data['matches'][0]['location'], 'Boston, MA')
+		self.assertEqual(response.data['matches'][0]['website_url'], 'https://www.smallcity.edu/')
 		self.assertEqual(response.data['matches'][0]['scorecard_details'], {
 			'student_size': 4000,
 			'net_price': 12000,
@@ -249,6 +327,92 @@ class CollegeMatchTests(APITestCase):
 		})
 		self.assertIn('College Scorecard', response.data['notice'])
 		get_scorecard_schools.assert_called_once_with()
+
+	def test_school_website_urls_are_normalized_and_reject_unsafe_schemes(self):
+		record = {'school.name': 'Example College'}
+		normalized = normalize_school({
+			**record,
+			'school.school_url': 'www.example.edu/',
+		})
+		unsafe = normalize_school({
+			**record,
+			'school.school_url': 'javascript:alert(1)',
+		})
+
+		self.assertEqual(normalized['website_url'], 'https://www.example.edu/')
+		self.assertIsNone(unsafe['website_url'])
+
+	@patch('api.views.get_scorecard_schools')
+	def test_college_directory_includes_official_website_urls(self, get_scorecard_schools):
+		get_scorecard_schools.return_value = [{
+			'id': 101,
+			'school.name': 'Example College',
+			'school.school_url': 'www.example.edu/',
+		}]
+
+		with self.settings(SCORECARD_API_KEY='test-key'):
+			response = self.client.get('/api/colleges/')
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.assertEqual(response.data['results'][0]['website_url'], 'https://www.example.edu/')
+
+	@patch('api.views.get_scorecard_schools')
+	def test_sat_and_act_scores_use_reported_school_averages(self, get_scorecard_schools):
+		get_scorecard_schools.return_value = [
+			{
+				'id': 101,
+				'school.name': 'Lower Average College',
+				'school.city': 'Boston',
+				'school.state': 'MA',
+				'school.locale': 11,
+				'latest.admissions.sat_scores.average.overall': 1200,
+				'latest.admissions.act_scores.midpoint.cumulative': 28,
+			},
+			{
+				'id': 102,
+				'school.name': 'Higher Average College',
+				'school.city': 'Providence',
+				'school.state': 'RI',
+				'school.locale': 11,
+				'latest.admissions.sat_scores.average.overall': 1500,
+				'latest.admissions.act_scores.midpoint.cumulative': 32,
+			},
+		]
+
+		with self.settings(SCORECARD_API_KEY='test-key'):
+			response = self.client.post('/api/match/', {
+				'preferences': {'sat_score': 1300, 'act_score': 30},
+			}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		matches = {match['id']: match for match in response.data['matches']}
+		self.assertGreater(
+			matches[101]['match_percentage'],
+			matches[102]['match_percentage'],
+		)
+		self.assertEqual(matches[101]['scorecard_details']['sat_average'], 1200)
+		self.assertEqual(matches[101]['scorecard_details']['act_midpoint'], 28)
+		self.assertIn(
+			'SAT score is at or above the school-reported average',
+			matches[101]['matching_factors'],
+		)
+		self.assertIn(
+			'ACT score is below the school-reported composite midpoint',
+			matches[102]['mismatches'],
+		)
+		self.assertIn('not used to predict admission', response.data['notice'])
+
+	def test_invalid_sat_and_act_scores_are_rejected(self):
+		for preferences in ({'sat_score': 395}, {'act_score': 37}):
+			with self.subTest(preferences=preferences):
+				response = self.client.post(
+					'/api/match/',
+					{'preferences': preferences},
+					format='json',
+				)
+
+				self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+				self.assertIn('score must be a whole number', response.data['detail'])
 
 	@patch('api.views.get_scorecard_schools')
 	def test_multiple_state_preferences_filter_scorecard_matches(self, get_scorecard_schools):
@@ -549,6 +713,7 @@ class AIInsightTests(APITestCase):
 
 		self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
 		self.assertIn('AI_API_KEY', response.data['detail'])
+		self.assertIn('https://aistudio.google.com/apikey', response.data['detail'])
 
 	@override_settings(AI_API_KEY='', OPENAI_API_KEY='')
 	def test_ai_insights_are_rate_limited(self):

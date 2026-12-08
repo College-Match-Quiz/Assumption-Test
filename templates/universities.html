@@ -103,6 +103,15 @@
       location.className = 'mt-1 text-sm text-[#B7C1CB]';
       location.textContent = school.location || 'Location not reported';
       identity.append(name, location);
+      if (school.website_url && /^https?:\/\//i.test(school.website_url)) {
+        const websiteLink = document.createElement('a');
+        websiteLink.className = 'mt-2 inline-flex text-sm font-semibold text-[#E4B75C] underline underline-offset-4';
+        websiteLink.href = school.website_url;
+        websiteLink.target = '_blank';
+        websiteLink.rel = 'noopener noreferrer';
+        websiteLink.textContent = 'Visit school website';
+        identity.appendChild(websiteLink);
+      }
       const setting = document.createElement('p');
       setting.className = 'text-sm text-[#D8E4DF]';
       setting.textContent = school.setting ? `${school.setting} campus` : 'Setting not reported';
