@@ -87,13 +87,8 @@ def _clean_matches(matches):
     return cleaned
 
 
-<<<<<<< Updated upstream
 def generate_fit_insights(preferences, track, pain_points, matches, importance=None):
-    api_key = getattr(settings, 'OPENAI_API_KEY', '')
-=======
-def generate_fit_insights(preferences, track, pain_points, matches):
     api_key = getattr(settings, 'AI_API_KEY', '') or getattr(settings, 'OPENAI_API_KEY', '')
->>>>>>> Stashed changes
     if not api_key:
         raise AIInsightError(
             'AI insights are not configured. Add AI_API_KEY to your local .env file and restart the server.'
