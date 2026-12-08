@@ -146,11 +146,18 @@
                 <p class="quiz-step-hint mb-0 mt-2">This is noted as an interest, but pre-med advising and preparation aren’t included in the match score.</p>
             </div>
             <div class="major-other"><label for="major-other">Or add another area</label><input id="major-other" type="text" placeholder="Separate multiple interests with commas" autocomplete="off"></div>
-            <div class="importance-item question-importance">
-                <label for="importance-academics">How important is your choice of study area?</label>
-                <input id="importance-academics" class="importance-slider" type="range" name="importance_academics" min="1" max="5" step="1" value="3">
-                <div class="importance-ticks" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>
-                <div class="importance-scale"><span>Not important</span><output for="importance-academics">3/5</output><span>Extremely important</span></div>
+        </fieldset>
+
+        <fieldset class="quiz-step" data-topic="Test scores" hidden>
+            <legend>Have you taken the SAT or ACT?</legend>
+            <p class="quiz-step-hint">Optional: enter one or both scores. We compare them with reported college averages; this is not an admission prediction. Leave either field blank if you have not taken that test.</p>
+            <div class="choice-grid quiz-score-grid">
+                <label class="quiz-score-field" for="sat-score">SAT total score (400-1600)
+                    <input id="sat-score" class="quiz-score-input" type="number" name="sat_score" min="400" max="1600" step="10" inputmode="numeric" placeholder="Optional">
+                </label>
+                <label class="quiz-score-field" for="act-score">ACT composite score (1-36)
+                    <input id="act-score" class="quiz-score-input" type="number" name="act_score" min="1" max="36" step="1" inputmode="numeric" placeholder="Optional">
+                </label>
             </div>
         </fieldset>
 
@@ -258,7 +265,7 @@
         <h2 class="font-display mb-4 mt-2 text-2xl font-bold text-slate-900">Colleges to explore</h2>
         <p id="results-source" class="results-source" role="note"></p>
         <div class="quiz-ai-controls">
-            <p>Optional AI insights use your quiz answers and shortlist to explain possible fits. Your answers and match details are sent to OpenAI; verify important details with each college.</p>
+            <p>Optional AI insights use your quiz answers and shortlist to explain possible fits. Your answers and match details are sent to the configured AI provider (Google Gemini by default) only when you click; the free Gemini tier may use submitted content to improve Google products. Do not enter personal information, and verify important details with each college.</p>
             <button id="ai-insights-btn" type="button">Generate AI fit insights</button>
             <p id="ai-insights-status" role="status" aria-live="polite"></p>
         </div>
@@ -394,6 +401,10 @@ function collectForm() {
     const studentSize = selectedValue('student_size_max');
     const residentialRate = selectedValue('residential_rate');
     const painPoints = Array.from(form.querySelectorAll('input[name="painPoints"]:checked')).map(input => input.value);
+    const enteredScore = name => {
+        const value = form.elements[name].value;
+        return value === '' ? null : Number(value);
+    };
     const importance = Object.fromEntries(
         Array.from(form.querySelectorAll('.importance-slider'))
             .map(input => [input.name.replace('importance_', ''), Number(input.value)])
@@ -409,7 +420,9 @@ function collectForm() {
             max_tuition: maxTuition === 'any' ? null : Number(maxTuition),
             student_size_max: studentSize === 'any' || studentSize.endsWith('+') ? null : Number(studentSize),
             student_size_min: studentSize.endsWith('+') ? Number(studentSize.slice(0, -1)) : null,
-            residential_rate: residentialRate === 'any' ? null : Number(residentialRate)
+            residential_rate: residentialRate === 'any' ? null : Number(residentialRate),
+            sat_score: enteredScore('sat_score'),
+            act_score: enteredScore('act_score')
         },
         painPoints,
         importance
@@ -460,6 +473,15 @@ function renderMatches(matches) {
             location.textContent = match.location;
             card.appendChild(location);
         }
+        if (match.website_url && /^https?:\/\//i.test(match.website_url)) {
+            const websiteLink = document.createElement('a');
+            websiteLink.className = 'quiz-result-website';
+            websiteLink.href = match.website_url;
+            websiteLink.target = '_blank';
+            websiteLink.rel = 'noopener noreferrer';
+            websiteLink.textContent = 'Visit school website';
+            card.appendChild(websiteLink);
+        }
         if (match.scorecard_details) {
             const details = document.createElement('dl');
             details.className = 'quiz-result-facts';
@@ -468,7 +490,9 @@ function renderMatches(matches) {
                 ['Average net price', match.scorecard_details.net_price, value => formatCurrency(value)],
                 ['In-state tuition', match.scorecard_details.tuition_in_state, value => formatCurrency(value)],
                 ['Out-of-state tuition', match.scorecard_details.tuition_out_state, value => formatCurrency(value)],
-                ['Admission rate', match.scorecard_details.admit_rate, value => `${Math.round(Number(value) * 100)}%`]
+                ['Admission rate', match.scorecard_details.admit_rate, value => `${Math.round(Number(value) * 100)}%`],
+                ['Average SAT score', match.scorecard_details.sat_average, value => Number(value).toLocaleString()],
+                ['ACT composite midpoint', match.scorecard_details.act_midpoint, value => Number(value).toLocaleString()]
             ];
             facts.filter(([, value]) => value !== null && value !== undefined)
                 .forEach(([label, value, format]) => {

@@ -44,6 +44,9 @@ class MatchCollege:
     transfer_friendly: bool | None
     majors: str | None
     residential_rate: int | None
+    sat_average: int | float | None = None
+    act_midpoint: int | float | None = None
+    website_url: str | None = None
     scorecard_details: dict | None = None
     scorecard_program_data_available: bool = False
     matched_majors: list[str] | None = None
@@ -72,6 +75,8 @@ def _explain_factor(college, preferences, scorecard_source):
                 matches.append('A matching program was not found in the available Scorecard data; this does not confirm the college lacks that program')
         elif college.majors is None and scorecard_source:
             matches.append('Program data is unavailable for these selected majors')
+        elif not isinstance(college.majors, str) or not college.majors.strip():
+            matches.append('Program data is unavailable in this local record')
         else:
             college_majors = _parse_majors(college.majors or '')
             intersect = [major for major in majors_pref if major.lower() in college_majors]
@@ -105,6 +110,22 @@ def _explain_factor(college, preferences, scorecard_source):
             mismatches.append('Student population is above your preferred size')
     elif (student_size_min is not None or student_size_max is not None) and scorecard_source:
         matches.append('Student population is not reported for this institution')
+    sat_score = preferences.get('sat_score')
+    if sat_score is not None:
+        if college.sat_average is None:
+            matches.append('School does not report an average SAT score')
+        elif sat_score >= college.sat_average:
+            matches.append('SAT score is at or above the school-reported average')
+        else:
+            mismatches.append('SAT score is below the school-reported average')
+    act_score = preferences.get('act_score')
+    if act_score is not None:
+        if college.act_midpoint is None:
+            matches.append('School does not report an ACT composite midpoint')
+        elif act_score >= college.act_midpoint:
+            matches.append('ACT score is at or above the school-reported composite midpoint')
+        else:
+            mismatches.append('ACT score is below the school-reported composite midpoint')
     return matches, mismatches
 
 
@@ -129,6 +150,7 @@ def _score_college(
     residential_importance = importance.get('residential_rate', importance.get('campus', 3))
     party_importance = importance.get('party_pref', importance.get('student_life', 3))
     pref_majors = preferences.get('majors', [])
+    academic_scores = []
     if pref_majors and scorecard_source:
         major_codes = codes_for_majors(pref_majors)
         mapped_majors = [major for major, codes in major_codes.items() if codes]
@@ -137,13 +159,22 @@ def _score_college(
                 1 for major in mapped_majors
                 if major in (college.matched_majors or [])
             )
-            academics_score = matched_count / len(mapped_majors)
-        else:
-            academics_score = None
-    elif pref_majors and college.majors is not None:
+            academic_scores.append(matched_count / len(mapped_majors))
+    elif pref_majors and isinstance(college.majors, str) and college.majors.strip():
         college_majors = _parse_majors(college.majors)
         matched = sum(1 for major in pref_majors if major.lower() in college_majors)
-        academics_score = min(1.0, matched / max(1, len(pref_majors)))
+        academic_scores.append(min(1.0, matched / max(1, len(pref_majors))))
+
+    sat_score = preferences.get('sat_score')
+    if sat_score is not None and college.sat_average is not None and college.sat_average > 0:
+        academic_scores.append(min(1.0, sat_score / college.sat_average))
+    act_score = preferences.get('act_score')
+    if act_score is not None and college.act_midpoint is not None and college.act_midpoint > 0:
+        academic_scores.append(min(1.0, act_score / college.act_midpoint))
+    if academic_scores:
+        academics_score = sum(academic_scores) / len(academic_scores)
+    elif pref_majors or sat_score is not None or act_score is not None:
+        academics_score = None
     else:
         academics_score = 0.5
 
@@ -163,7 +194,7 @@ def _score_college(
         size_score = 1 - max(0, student_size_min - college.student_size) / max(1, student_size_min)
         campus_scores.append((max(0.0, size_score), size_importance))
     elif student_size_max is not None and college.student_size is not None:
-        size_score = 1 - max(0, college.student_size - student_size_max) / max(1, student_size_max)
+        size_score = 1 - college.student_size / (2 * max(1, student_size_max))
         campus_scores.append((max(0.0, size_score), size_importance))
     campus_score = (
         sum(score * factor for score, factor in campus_scores) / sum(factor for _, factor in campus_scores)
@@ -174,13 +205,10 @@ def _score_college(
     cost_score = 0.5
     max_tuition = preferences.get('max_tuition')
     if max_tuition is not None and college.net_price_estimate is not None:
-        if college.net_price_estimate <= max_tuition:
-            cost_score = 1.0
-        else:
-            cost_score = max(
-                0.0,
-                1 - (college.net_price_estimate - max_tuition) / max(1, max_tuition),
-            )
+        cost_score = max(
+            0.0,
+            1 - college.net_price_estimate / (2 * max(1, max_tuition)),
+        )
 
     social_score = None
 
@@ -231,6 +259,7 @@ def _score_college(
     return {
         'id': college.id,
         'name': college.name,
+        'website_url': college.website_url,
         'location': college.location,
         'state': college.state,
         'match_percentage': round(match_score * 100, 1),
@@ -290,6 +319,9 @@ def _scorecard_colleges(records, program_codes_by_school=None, major_codes=None)
             transfer_friendly=None,
             majors=None,
             residential_rate=None,
+            sat_average=school['sat_average'],
+            act_midpoint=school['act_midpoint'],
+            website_url=school['website_url'],
             scorecard_details={
                 key: school[key]
                 for key in (
@@ -298,6 +330,8 @@ def _scorecard_colleges(records, program_codes_by_school=None, major_codes=None)
                     'tuition_in_state',
                     'tuition_out_state',
                     'admit_rate',
+                    'sat_average',
+                    'act_midpoint',
                 )
                 if school[key] is not None
             },
@@ -312,6 +346,29 @@ def calculate_matches(request):
     data = request.data
     track = data.get('track', 'freshman')
     preferences = data.get('preferences', {})
+    if not isinstance(preferences, dict):
+        return Response(
+            {'status': 'error', 'detail': 'preferences must be an object.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    test_score_ranges = {
+        'sat_score': (400, 1600),
+        'act_score': (1, 36),
+    }
+    for score_name, (minimum, maximum) in test_score_ranges.items():
+        score = preferences.get(score_name)
+        if score is not None and (
+            isinstance(score, bool)
+            or not isinstance(score, int)
+            or not minimum <= score <= maximum
+            or (score_name == 'sat_score' and score % 10 != 0)
+        ):
+            score_label = 'SAT' if score_name == 'sat_score' else 'ACT'
+            score_range = '400 to 1600 in increments of 10' if score_name == 'sat_score' else '1 to 36'
+            return Response(
+                {'status': 'error', 'detail': f'{score_label} score must be a whole number from {score_range}.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
     importance = data.get('importance')
     if importance is not None:
         importance_keys = {
@@ -466,6 +523,17 @@ def calculate_matches(request):
 
     if preferences.get('pre_med_track'):
         notice += ' Your pre-med interest is noted, but pre-med advising and preparation are not included in this match score.'
+    if preferences.get('sat_score') is not None or preferences.get('act_score') is not None:
+        if scorecard_source:
+            notice += (
+                ' SAT and ACT scores are compared with reported school averages, not used to predict '
+                'admission. A school without reported test-score data is not scored on that factor.'
+            )
+        else:
+            notice += (
+                ' SAT and ACT scores were not scored because the local college list does not include '
+                'school-level test-score data.'
+            )
     if preferences.get('party_pref') or 'too_party' in pain_points:
         notice += ' Social-scene preferences are recorded but are not scored because reliable school-level ratings are unavailable.'
     if scorecard_source and preferences.get('majors'):
@@ -577,6 +645,7 @@ def list_colleges(request):
     results = [{
         'id': college.id,
         'name': college.name,
+        'website_url': college.website_url,
         'location': college.location,
         'state': college.state,
         'setting': college.setting,
