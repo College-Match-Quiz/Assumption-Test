@@ -284,7 +284,6 @@
 
 <script>
 const form = document.getElementById('quiz-form');
-const csrfToken = form.querySelector('[name="csrfmiddlewaretoken"]').value;
 const allSteps = Array.from(form.querySelectorAll('.quiz-step'));
 const backButton = document.getElementById('back-btn');
 const nextButton = document.getElementById('next-btn');
@@ -326,7 +325,23 @@ const userIsAuthenticated = {{ user.is_authenticated|yesno:"true,false" }};
 
 function getCsrfToken() {
     const cookie = document.cookie.split('; ').find(value => value.startsWith('csrftoken='));
-    return cookie ? decodeURIComponent(cookie.slice('csrftoken='.length)) : '';
+    return cookie
+        ? decodeURIComponent(cookie.slice('csrftoken='.length))
+        : form.querySelector('[name="csrfmiddlewaretoken"]').value;
+}
+
+async function readApiResponse(response, fallbackMessage) {
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.toLowerCase().includes('application/json')) {
+        if (response.status === 403) {
+            throw new Error('Your security token expired. Refresh the quiz page and try again.');
+        }
+        throw new Error(`The server returned an unexpected response (HTTP ${response.status}). Check the Django server output.`);
+    }
+
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.detail || fallbackMessage);
+    return data;
 }
 
 STATE_OPTIONS.forEach(([name, code]) => {
@@ -566,8 +581,7 @@ function renderMatches(matches) {
                                 : null
                         })
                     });
-                    const data = await response.json();
-                    if (!response.ok) throw new Error(data.detail || 'College could not be saved.');
+                    await readApiResponse(response, 'College could not be saved.');
                     saveAction.textContent = 'Saved';
                     saveStatus.textContent = 'Added to My colleges.';
                 } catch (error) {
@@ -653,13 +667,12 @@ form.addEventListener('submit', async event => {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'X-CSRFToken': csrfToken
+                'X-CSRFToken': getCsrfToken()
             },
             body: JSON.stringify(lastQuizPayload),
             signal: AbortSignal.timeout(45000)
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || 'The match service could not complete your request.');
+        const data = await readApiResponse(response, 'The match service could not complete your request.');
         lastMatches = data.matches || [];
         renderMatches(lastMatches);
         aiInsightsButton.hidden = lastMatches.length === 0;
@@ -691,7 +704,7 @@ aiInsightsButton.addEventListener('click', async () => {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'X-CSRFToken': csrfToken
+                'X-CSRFToken': getCsrfToken()
             },
             body: JSON.stringify({
                 ...lastQuizPayload,
@@ -699,8 +712,7 @@ aiInsightsButton.addEventListener('click', async () => {
             }),
             signal: AbortSignal.timeout(25000)
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.detail || 'AI insights could not be generated.');
+        const data = await readApiResponse(response, 'AI insights could not be generated.');
         document.querySelectorAll('.quiz-ai-insight').forEach(element => {
             const insight = data.insights[String(element.dataset.matchId)];
             if (insight) {
