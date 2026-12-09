@@ -15,6 +15,13 @@ class AccountFlowTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'href="/universities/"')
 
+    def test_homepage_search_submits_query_to_university_directory(self):
+        response = self.client.get('/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="homepage-search" action="/universities/" method="get"')
+        self.assertContains(response, 'name="q"')
+
     def test_quiz_includes_additional_major_choices(self):
         response = self.client.get('/quiz/')
 
