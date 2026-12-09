@@ -9,7 +9,7 @@ from rest_framework.throttling import ScopedRateThrottle
 
 from .insights import AIInsightError, generate_fit_insights
 from .majors import codes_for_majors
-from .models import College
+from .models import College, QuizHistory
 from .scorecard import (
     ScorecardError,
     get_program_school_codes,
@@ -50,6 +50,7 @@ class MatchCollege:
     scorecard_details: dict | None = None
     scorecard_program_data_available: bool = False
     matched_majors: list[str] | None = None
+    ownership: int | None = None
 
 
 def _parse_majors(text):
@@ -262,6 +263,12 @@ def _score_college(
         'website_url': college.website_url,
         'location': college.location,
         'state': college.state,
+        'setting': college.setting,
+        'ownership': (
+            'Public' if college.ownership == 1
+            else 'Private' if college.ownership in {2, 3}
+            else None
+        ),
         'match_percentage': round(match_score * 100, 1),
         'explanation': 'Match scores reflect your stated priorities and reported college data where available.',
         'matching_factors': matching_factors,
@@ -337,6 +344,7 @@ def _scorecard_colleges(records, program_codes_by_school=None, major_codes=None)
             },
             scorecard_program_data_available=program_codes_by_school is not None,
             matched_majors=matched_majors,
+            ownership=school['ownership'],
         ))
     return colleges
 
@@ -345,6 +353,11 @@ def _scorecard_colleges(records, program_codes_by_school=None, major_codes=None)
 def calculate_matches(request):
     data = request.data
     track = data.get('track', 'freshman')
+    if not isinstance(track, str) or track not in {'freshman', 'transfer'}:
+        return Response(
+            {'status': 'error', 'detail': 'track must be freshman or transfer.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     preferences = data.get('preferences', {})
     if not isinstance(preferences, dict):
         return Response(
@@ -575,6 +588,18 @@ def calculate_matches(request):
             else:
                 other_results.append(result)
         results = diverse_results + other_results
+    if request.user.is_authenticated:
+        QuizHistory.objects.create(
+            user=request.user,
+            track=track,
+            answers={
+                'preferences': preferences,
+                'weights': weights,
+                'importance': importance or {},
+                'painPoints': pain_points if isinstance(pain_points, list) else [],
+            },
+            results=results[:5],
+        )
     return Response({
         'status': 'success',
         'source': source,
@@ -586,9 +611,25 @@ def calculate_matches(request):
 @api_view(['GET'])
 def list_colleges(request):
     scorecard_source = bool(getattr(settings, 'SCORECARD_API_KEY', ''))
+    program = request.query_params.get('program', '').strip()
+    major_codes = codes_for_majors([program]) if program else {}
+    if program and not next(iter(major_codes.values()), set()):
+        return Response(
+            {'status': 'error', 'detail': 'Select a supported program to filter universities.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
     if scorecard_source:
         try:
-            colleges = _scorecard_colleges(get_scorecard_schools())
+            program_codes_by_school = None
+            if program:
+                requested_codes = set().union(*major_codes.values())
+                program_codes_by_school = get_program_school_codes(requested_codes)
+            colleges = _scorecard_colleges(
+                get_scorecard_schools(),
+                program_codes_by_school=program_codes_by_school,
+                major_codes=major_codes,
+            )
         except ScorecardError as error:
             return Response(
                 {'status': 'error', 'detail': str(error)},
@@ -606,6 +647,23 @@ def list_colleges(request):
 
     query = request.query_params.get('q', '').strip().casefold()
     setting = request.query_params.get('setting', '').strip().casefold()
+    state = request.query_params.get('state', '').strip().upper()
+    school_type = request.query_params.get('type', '').strip().casefold()
+    if state and state not in US_STATE_CODES:
+        return Response(
+            {'status': 'error', 'detail': 'Choose a valid U.S. state.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if school_type and school_type not in {'public', 'private'}:
+        return Response(
+            {'status': 'error', 'detail': 'type must be public or private.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if school_type and not scorecard_source:
+        return Response(
+            {'status': 'error', 'detail': 'School type filtering requires College Scorecard data.'},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
     try:
         max_price = int(request.query_params['max_price']) if request.query_params.get('max_price') else None
     except ValueError:
@@ -621,9 +679,19 @@ def list_colleges(request):
 
     colleges = [college for college in colleges if (
         (not query or query in college.name.casefold() or query in college.location.casefold())
+        and (not state or college.state == state)
         and (not setting or (college.setting or '').casefold() == setting)
+        and (not school_type or (
+            college.ownership == 1 if school_type == 'public'
+            else college.ownership in {2, 3}
+        ))
         and (max_price is None or (
             college.net_price_estimate is not None and college.net_price_estimate <= max_price
+        ))
+        and (not program or (
+            program.casefold() in {major.casefold() for major in (college.matched_majors or [])}
+            if scorecard_source
+            else program.casefold() in _parse_majors(college.majors or '')
         ))
     )]
     if source == 'college_scorecard':
@@ -648,6 +716,11 @@ def list_colleges(request):
         'website_url': college.website_url,
         'location': college.location,
         'state': college.state,
+        'ownership': (
+            'Public' if college.ownership == 1
+            else 'Private' if college.ownership in {2, 3}
+            else None
+        ),
         'setting': college.setting,
         'student_size': college.student_size,
         'net_price': college.net_price_estimate,

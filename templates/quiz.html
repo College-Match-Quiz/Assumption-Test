@@ -9,7 +9,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{% static 'css/site.css' %}?v=20261114-state-picker">
+    <link rel="stylesheet" href="{% static 'css/site.css' %}?v=20261209-save-cta">
     <script src="{% static 'js/site.js' %}" defer></script>
     <style>
         body { font-family: 'Inter', sans-serif; }
@@ -61,8 +61,13 @@
                 <a href="/contact/" class="transition hover:text-slate-900">Contact Us</a>
             </nav>
             <div class="order-2 ml-auto flex items-center gap-2">
-                <a href="/login/" class="rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-white">Log in</a>
-                <a href="/signup/" class="rounded-lg bg-[#2D3648] px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700">Sign up</a>
+                {% if user.is_authenticated %}
+                    <a href="/saved/" class="rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-white">My colleges</a>
+                    <a href="/history/" class="rounded-lg bg-[#2D3648] px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700">Past quizzes</a>
+                {% else %}
+                    <a href="/login/?next=/quiz/" class="rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-white">Log in</a>
+                    <a href="/signup/" class="rounded-lg bg-[#2D3648] px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700">Sign up</a>
+                {% endif %}
             </div>
         </div>
     </div>
@@ -259,6 +264,7 @@
         </div>
     </form>
     <p id="quiz-status" class="quiz-status" role="status" aria-live="polite"></p>
+    <p class="mt-2 text-xs text-slate-500">When you’re signed in, completed quizzes and their top matches are saved privately to Past quizzes. You can remove saved colleges from My colleges.</p>
 
     <section id="results" class="mt-8" hidden>
         <p class="text-xs font-semibold uppercase tracking-[0.15em] text-[#506963]">Your shortlist</p>
@@ -313,6 +319,12 @@ const STATE_OPTIONS = [
 let currentStep = 0;
 let lastQuizPayload = null;
 let lastMatches = [];
+const userIsAuthenticated = {{ user.is_authenticated|yesno:"true,false" }};
+
+function getCsrfToken() {
+    const cookie = document.cookie.split('; ').find(value => value.startsWith('csrftoken='));
+    return cookie ? decodeURIComponent(cookie.slice('csrftoken='.length)) : '';
+}
 
 STATE_OPTIONS.forEach(([name, code]) => {
     const label = document.createElement('label');
@@ -519,6 +531,53 @@ function renderMatches(matches) {
         aiInsight.dataset.matchId = String(match.id);
         aiInsight.hidden = true;
         card.appendChild(aiInsight);
+        const saveStatus = document.createElement('p');
+        saveStatus.className = 'mt-3 text-xs text-slate-500';
+        saveStatus.setAttribute('role', 'status');
+        const saveAction = userIsAuthenticated
+            ? document.createElement('button')
+            : document.createElement('a');
+        if (userIsAuthenticated) {
+            saveAction.type = 'button';
+            saveAction.className = 'mt-4 rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50';
+            saveAction.textContent = 'Save college';
+            saveAction.addEventListener('click', async () => {
+                saveAction.disabled = true;
+                saveStatus.textContent = 'Saving college…';
+                try {
+                    const response = await fetch('/api/saved-colleges/', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': getCsrfToken()
+                        },
+                        body: JSON.stringify({
+                            id: match.id,
+                            name: match.name,
+                            location: match.location || '',
+                            website_url: match.website_url || '',
+                            ownership: match.ownership || '',
+                            setting: match.setting || '',
+                            net_price: match.scorecard_details && match.scorecard_details.net_price != null
+                                ? match.scorecard_details.net_price
+                                : null
+                        })
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.detail || 'College could not be saved.');
+                    saveAction.textContent = 'Saved';
+                    saveStatus.textContent = 'Added to My colleges.';
+                } catch (error) {
+                    saveAction.disabled = false;
+                    saveStatus.textContent = error.message || 'College could not be saved.';
+                }
+            });
+        } else {
+            saveAction.href = '/login/?next=/quiz/';
+            saveAction.className = 'login-save-link';
+            saveAction.textContent = 'Log in to save this college';
+        }
+        card.append(saveAction, saveStatus);
         list.appendChild(card);
     });
 }
@@ -589,7 +648,7 @@ form.addEventListener('submit', async event => {
         lastQuizPayload = collectForm();
         const response = await fetch('/api/match/', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
             body: JSON.stringify(lastQuizPayload),
             signal: AbortSignal.timeout(45000)
         });
@@ -604,7 +663,9 @@ form.addEventListener('submit', async event => {
         const resultsSource = document.getElementById('results-source');
         resultsSource.textContent = data.notice || '';
         resultsSource.dataset.source = data.source || 'unknown';
-        statusMessage.textContent = data.notice || '';
+        statusMessage.textContent = userIsAuthenticated
+            ? `${data.notice || ''} Your quiz was saved to Past quizzes.`
+            : data.notice || '';
         window.setTimeout(() => document.getElementById('results').scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
     } catch (error) {
         statusMessage.textContent = error.name === 'TimeoutError'
@@ -622,7 +683,7 @@ aiInsightsButton.addEventListener('click', async () => {
     try {
         const response = await fetch('/api/insights/', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
             body: JSON.stringify({
                 ...lastQuizPayload,
                 matches: lastMatches

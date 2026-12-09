@@ -1,8 +1,12 @@
 from django.contrib.auth import login
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import UserCreationForm
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
 from django.views.generic.edit import CreateView
+from django.views.decorators.csrf import ensure_csrf_cookie
+
+from api.models import QuizHistory, SavedCollege
 
 
 class SignUpView(CreateView):
@@ -24,9 +28,29 @@ def about_page(request):
 def terms_page(request):
     return render(request, 'terms_of_agreement.html')
 
+@ensure_csrf_cookie
 def quiz_page(request):
     return render(request, 'quiz.html')
 
+@ensure_csrf_cookie
 def universities_page(request):
     return render(request, 'universities.html')
+
+
+@login_required(login_url='/login/')
+def saved_colleges_page(request):
+    if request.method == 'POST':
+        college_id = request.POST.get('college_id', '')
+        SavedCollege.objects.filter(user=request.user, college_id=college_id).delete()
+        return redirect('saved-colleges')
+    return render(request, 'saved_colleges.html', {
+        'saved_colleges': request.user.saved_colleges.all(),
+    })
+
+
+@login_required(login_url='/login/')
+def quiz_history_page(request):
+    return render(request, 'quiz_history.html', {
+        'quiz_history': request.user.quiz_history.all(),
+    })
                                                 

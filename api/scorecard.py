@@ -248,6 +248,7 @@ def normalize_school(record):
     location_parts = [value.strip() for value in (city, state) if isinstance(value, str) and value.strip()]
     return {
         'id': record.get('id'),
+        'ownership': ownership if ownership in {1, 2, 3} else None,
         'name': name.strip(),
         'website_url': _school_website(record.get('school.school_url')),
         'location': ', '.join(location_parts),
