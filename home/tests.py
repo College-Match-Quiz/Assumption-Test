@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from rest_framework.test import APIClient
 
 
 class AccountFlowTests(TestCase):
@@ -29,6 +30,44 @@ class AccountFlowTests(TestCase):
         self.assertContains(response, 'value="Accounting"')
         self.assertContains(response, 'value="Environmental Science"')
         self.assertContains(response, 'value="Public Health"')
+        self.assertContains(response, 'href="/login/"')
+        self.assertContains(response, 'href="/signup/"')
+
+    def test_authenticated_quiz_shows_username_instead_of_auth_links(self):
+        user = get_user_model().objects.create_user(
+            username='quizstudent',
+            password='A-strong-test-password-482!',
+        )
+        self.assertTrue(self.client.login(username=user.username, password='A-strong-test-password-482!'))
+
+        response = self.client.get('/quiz/')
+
+        self.assertContains(response, 'quizstudent')
+        self.assertNotContains(response, 'href="/login/"')
+        self.assertNotContains(response, 'href="/signup/"')
+
+    def test_authenticated_quiz_match_accepts_template_csrf_token(self):
+        user = get_user_model().objects.create_user(
+            username='quizstudent',
+            password='A-strong-test-password-482!',
+        )
+        client = APIClient(enforce_csrf_checks=True)
+        self.assertTrue(client.login(username=user.username, password='A-strong-test-password-482!'))
+
+        page = client.get('/quiz/')
+        self.assertEqual(page.status_code, 200)
+        csrf_token = client.cookies['csrftoken'].value
+
+        without_token = client.post('/api/match/', {}, format='json')
+        self.assertEqual(without_token.status_code, 403)
+
+        with_token = client.post(
+            '/api/match/',
+            {},
+            format='json',
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+        self.assertEqual(with_token.status_code, 200)
 
     def test_signup_creates_account_and_logs_user_in(self):
         response = self.client.post('/signup/', {
