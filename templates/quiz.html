@@ -62,16 +62,11 @@
             </nav>
             <div class="order-2 ml-auto flex items-center gap-2">
                 {% if user.is_authenticated %}
-<<<<<<< HEAD
                     <span class="px-3 py-2 text-sm font-semibold text-slate-200">{{ user.get_username }}</span>
-                {% else %}
-                    <a href="/login/" class="rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-white">Log in</a>
-=======
                     <a href="/saved/" class="rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-white">My colleges</a>
                     <a href="/history/" class="rounded-lg bg-[#2D3648] px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700">Past quizzes</a>
                 {% else %}
                     <a href="/login/?next=/quiz/" class="rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-white">Log in</a>
->>>>>>> 42f32a0c177fbda4dbfce033b7996583f2b346bb
                     <a href="/signup/" class="rounded-lg bg-[#2D3648] px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700">Sign up</a>
                 {% endif %}
             </div>
@@ -656,14 +651,10 @@ form.addEventListener('submit', async event => {
         lastQuizPayload = collectForm();
         const response = await fetch('/api/match/', {
             method: 'POST',
-<<<<<<< HEAD
             headers: {
                 'Content-Type': 'application/json',
                 'X-CSRFToken': csrfToken
             },
-=======
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
->>>>>>> 42f32a0c177fbda4dbfce033b7996583f2b346bb
             body: JSON.stringify(lastQuizPayload),
             signal: AbortSignal.timeout(45000)
         });
@@ -698,14 +689,10 @@ aiInsightsButton.addEventListener('click', async () => {
     try {
         const response = await fetch('/api/insights/', {
             method: 'POST',
-<<<<<<< HEAD
             headers: {
                 'Content-Type': 'application/json',
                 'X-CSRFToken': csrfToken
             },
-=======
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
->>>>>>> 42f32a0c177fbda4dbfce033b7996583f2b346bb
             body: JSON.stringify({
                 ...lastQuizPayload,
                 matches: lastMatches

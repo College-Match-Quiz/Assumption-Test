@@ -73,7 +73,7 @@ class AccountFlowTests(TestCase):
         self.assertContains(response, 'value="Accounting"')
         self.assertContains(response, 'value="Environmental Science"')
         self.assertContains(response, 'value="Public Health"')
-        self.assertContains(response, 'href="/login/"')
+        self.assertContains(response, 'href="/login/?next=/quiz/"')
         self.assertContains(response, 'href="/signup/"')
 
     def test_authenticated_quiz_shows_username_instead_of_auth_links(self):
