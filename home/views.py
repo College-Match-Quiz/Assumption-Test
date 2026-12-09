@@ -20,7 +20,12 @@ class SignUpView(CreateView):
         return response
 
 def home_page(request):
-    return render(request, 'home_page.html')
+    top_matches = []
+    if request.user.is_authenticated:
+        latest_quiz = request.user.quiz_history.first()
+        if latest_quiz and isinstance(latest_quiz.results, list):
+            top_matches = latest_quiz.results[:3]
+    return render(request, 'home_page.html', {'top_matches': top_matches})
 
 def about_page(request):
     return render(request, 'about.html')

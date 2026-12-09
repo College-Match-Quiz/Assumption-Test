@@ -18,6 +18,37 @@ class AccountFlowTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'href="/universities/"')
 
+    def test_homepage_shows_latest_quiz_matches_for_signed_in_user(self):
+        user = get_user_model().objects.create_user(username='home-student', password='test-password')
+        self.client.force_login(user)
+        results = [
+            {'name': 'First Quiz Match', 'location': 'Boston, MA', 'match_percentage': 91.2},
+            {'name': 'Second Quiz Match', 'location': 'Ann Arbor, MI', 'match_percentage': 88.4},
+            {'name': 'Third Quiz Match', 'location': 'Los Angeles, CA', 'match_percentage': 82.7},
+            {'name': 'Fourth Quiz Match', 'location': 'New York, NY', 'match_percentage': 80.1},
+        ]
+        QuizHistory.objects.create(
+            user=user,
+            track='freshman',
+            answers={},
+            results=results,
+        )
+
+        response = self.client.get('/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['top_matches'], results[:3])
+        self.assertContains(response, 'First Quiz Match')
+        self.assertContains(response, '91.2%')
+        self.assertNotContains(response, 'Northwood State University')
+
+    def test_homepage_prompts_for_quiz_when_no_personalized_matches_exist(self):
+        response = self.client.get('/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Take the quiz to see your personalized college matches here.')
+        self.assertNotContains(response, 'Northwood State University')
+
     def test_homepage_search_submits_query_to_university_directory(self):
         response = self.client.get('/')
 
