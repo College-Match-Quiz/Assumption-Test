@@ -2,6 +2,8 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from api.models import QuizHistory, SavedCollege
+
 
 class AccountFlowTests(TestCase):
     def test_university_directory_page_loads(self):
@@ -22,6 +24,47 @@ class AccountFlowTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'id="homepage-search" action="/universities/" method="get"')
         self.assertContains(response, 'name="q"')
+
+    def test_homepage_filter_controls_submit_supported_filters(self):
+        response = self.client.get('/')
+
+        self.assertEqual(response.status_code, 200)
+        for field in ('state', 'type', 'max_price', 'program'):
+            self.assertContains(response, f'name="{field}"')
+
+    def test_account_pages_require_login(self):
+        for path in ('/saved/', '/history/'):
+            response = self.client.get(path)
+
+            self.assertEqual(response.status_code, 302)
+            self.assertTrue(response['Location'].startswith('/login/?next='))
+
+    def test_account_pages_show_saved_colleges_and_quiz_history(self):
+        user = get_user_model().objects.create_user(username='accountstudent', password='test-password')
+        self.client.force_login(user)
+        SavedCollege.objects.create(
+            user=user,
+            college_id='101',
+            name='Boston University',
+            location='Boston, MA',
+        )
+        QuizHistory.objects.create(
+            user=user,
+            track='freshman',
+            answers={'preferences': {'majors': ['Computer Science'], 'states': ['MA']}},
+            results=[{
+                'name': 'Boston University',
+                'location': 'Boston, MA',
+                'match_percentage': 91.2,
+            }],
+        )
+
+        saved_response = self.client.get('/saved/')
+        history_response = self.client.get('/history/')
+
+        self.assertContains(saved_response, 'Boston University')
+        self.assertContains(history_response, 'Computer Science')
+        self.assertContains(history_response, '91.2% match')
 
     def test_quiz_includes_additional_major_choices(self):
         response = self.client.get('/quiz/')

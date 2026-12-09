@@ -3,7 +3,16 @@ from django.contrib.auth.views import LoginView
 from django.urls import path, include
 
 from customer_service_helpsdesk.helpdesk import helpdesk_page
-from home.views import SignUpView, about_page, home_page, quiz_page, terms_page, universities_page
+from home.views import (
+    SignUpView,
+    about_page,
+    home_page,
+    quiz_history_page,
+    quiz_page,
+    saved_colleges_page,
+    terms_page,
+    universities_page,
+)
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -15,5 +24,7 @@ urlpatterns = [
     path('signup/', SignUpView.as_view(), name='signup'),
     path('quiz/', quiz_page, name='quiz'),
     path('universities/', universities_page, name='universities'),
+    path('saved/', saved_colleges_page, name='saved-colleges'),
+    path('history/', quiz_history_page, name='quiz-history'),
     path('api/', include('api.urls')),
 ]

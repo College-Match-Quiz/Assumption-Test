@@ -1,0 +1,98 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Past Quizzes | Unify</title>
+    <link rel="icon" type="image/svg+xml" href="{% static 'images/unify-mark.svg' %}">
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+    <link rel="stylesheet" href="{% static 'css/site.css' %}">
+</head>
+<body class="min-h-screen bg-[#101720] text-slate-100 antialiased">
+    <header class="border-b border-white/10">
+        <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-5 py-4">
+            <a href="/" class="flex items-center gap-2 font-semibold text-white">
+                <img src="{% static 'images/unify-mark.svg' %}" alt="" aria-hidden="true" class="h-8 w-8">
+                Unify<sup class="text-[10px]">™</sup>
+            </a>
+            <nav aria-label="Account navigation" class="flex flex-wrap gap-4 text-sm">
+                <a href="/quiz/" class="text-slate-300 hover:text-white">Quiz</a>
+                <a href="/saved/" class="text-slate-300 hover:text-white">My colleges</a>
+                <a href="/history/" aria-current="page" class="font-semibold text-white">Past quizzes</a>
+            </nav>
+        </div>
+    </header>
+    <main class="mx-auto max-w-5xl px-5 py-10">
+        <p class="text-xs font-semibold uppercase tracking-[0.16em] text-[#B4D9C3]">Your activity</p>
+        <h1 class="mt-2 font-display text-4xl font-semibold text-white">Past quizzes</h1>
+        <p class="mt-3 max-w-2xl text-sm leading-6 text-slate-300">Your completed quizzes and matching results are saved here for your account.</p>
+        {% if quiz_history %}
+            <div class="mt-8 grid gap-5">
+                {% for quiz in quiz_history %}
+                    <article class="rounded-xl border border-white/10 bg-[#19232f] p-5">
+                        <div class="flex flex-wrap items-baseline justify-between gap-2">
+                            <h2 class="font-display text-xl font-semibold text-white">{{ quiz.track|capfirst }} college search</h2>
+                            <time class="text-xs text-slate-400" datetime="{{ quiz.created_at|date:'c' }}">{{ quiz.created_at|date:"M j, Y, g:i A" }}</time>
+                        </div>
+                        <div class="mt-4 rounded-lg border border-white/10 bg-white/[0.03] p-4">
+                            <h3 class="text-sm font-semibold text-slate-200">Your choices</h3>
+                            <div class="mt-2 flex flex-wrap gap-2 text-xs">
+                                {% for major in quiz.answers.preferences.majors %}
+                                    <span class="rounded-full bg-white/10 px-3 py-1 text-slate-200">{{ major }}</span>
+                                {% endfor %}
+                                {% for state in quiz.answers.preferences.states %}
+                                    <span class="rounded-full bg-white/10 px-3 py-1 text-slate-200">{{ state }}</span>
+                                {% endfor %}
+                                {% if quiz.answers.preferences.setting %}
+                                    <span class="rounded-full bg-white/10 px-3 py-1 text-slate-200">{{ quiz.answers.preferences.setting|capfirst }} campus</span>
+                                {% endif %}
+                                {% if quiz.answers.preferences.max_tuition %}
+                                    <span class="rounded-full bg-white/10 px-3 py-1 text-slate-200">Budget up to ${{ quiz.answers.preferences.max_tuition|floatformat:0 }}</span>
+                                {% endif %}
+                                {% if quiz.answers.preferences.student_size_max %}
+                                    <span class="rounded-full bg-white/10 px-3 py-1 text-slate-200">Enrollment up to {{ quiz.answers.preferences.student_size_max|floatformat:0 }}</span>
+                                {% endif %}
+                                {% if quiz.answers.preferences.sat_score %}
+                                    <span class="rounded-full bg-white/10 px-3 py-1 text-slate-200">SAT {{ quiz.answers.preferences.sat_score }}</span>
+                                {% endif %}
+                                {% if quiz.answers.preferences.act_score %}
+                                    <span class="rounded-full bg-white/10 px-3 py-1 text-slate-200">ACT {{ quiz.answers.preferences.act_score }}</span>
+                                {% endif %}
+                                {% if quiz.answers.preferences.pre_med_track %}
+                                    <span class="rounded-full bg-white/10 px-3 py-1 text-slate-200">Pre-med interest</span>
+                                {% endif %}
+                            </div>
+                            {% for pain_point in quiz.answers.painPoints %}
+                                <p class="mt-2 text-xs text-slate-400">Avoiding: {{ pain_point|cut:"_" }}</p>
+                            {% endfor %}
+                        </div>
+                        <h3 class="mt-5 text-sm font-semibold text-slate-200">Your top matches</h3>
+                        {% if quiz.results %}
+                            <ol class="mt-2 divide-y divide-white/10">
+                                {% for match in quiz.results %}
+                                    <li class="flex flex-wrap items-center justify-between gap-3 py-3">
+                                        <div>
+                                            <p class="font-medium text-white">{{ match.name }}</p>
+                                            <p class="mt-1 text-xs text-slate-400">{{ match.location }}</p>
+                                        </div>
+                                        <span class="rounded-full bg-[#1f453d] px-3 py-1 text-sm font-semibold text-[#B4D9C3]">{{ match.match_percentage }}% match</span>
+                                    </li>
+                                {% endfor %}
+                            </ol>
+                        {% else %}
+                            <p class="mt-2 text-sm text-slate-400">No matches were included in this quiz.</p>
+                        {% endif %}
+                    </article>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="mt-8 rounded-xl border border-white/10 bg-[#19232f] p-6">
+                <h2 class="font-display text-xl font-semibold text-white">No past quizzes yet</h2>
+                <p class="mt-2 text-sm text-slate-300">Your quiz results will appear here after you sign in and find your matches.</p>
+                <a href="/quiz/" class="mt-4 inline-flex rounded-md bg-[#2D806F] px-4 py-2 text-sm font-semibold text-white hover:bg-[#379783]">Take the quiz</a>
+            </div>
+        {% endif %}
+    </main>
+</body>
+</html>

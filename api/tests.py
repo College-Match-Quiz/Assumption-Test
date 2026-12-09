@@ -1,11 +1,12 @@
 import json
+from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.test import APITestCase
-from django.test import override_settings
+from django.test import Client, override_settings
 from django.core.cache import cache
 from unittest.mock import patch
 
-from .models import College
+from .models import College, QuizHistory, SavedCollege
 from .insights import generate_fit_insights
 from .scorecard import (
 	CACHE_KEY,
@@ -631,6 +632,140 @@ class CollegeMatchTests(APITestCase):
 		self.assertEqual(response.status_code, status.HTTP_200_OK)
 		self.assertEqual(response.data['source'], 'college_scorecard')
 		self.assertEqual(response.data['results'][0]['name'], 'City College')
+
+	@patch('api.views.get_program_school_codes', return_value={'101': ['1107']})
+	@patch('api.views.get_scorecard_schools')
+	def test_college_directory_applies_homepage_filters(self, get_scorecard_schools, get_program_school_codes):
+		get_scorecard_schools.return_value = [
+			{
+				'id': 101,
+				'school.name': 'Public City College',
+				'school.city': 'Boston',
+				'school.state': 'MA',
+				'school.locale': 11,
+				'school.ownership': 1,
+				'latest.student.size': 4000,
+				'latest.cost.avg_net_price.public': 12000,
+			},
+			{
+				'id': 102,
+				'school.name': 'Private City College',
+				'school.city': 'Boston',
+				'school.state': 'MA',
+				'school.locale': 11,
+				'school.ownership': 2,
+				'latest.student.size': 3000,
+				'latest.cost.avg_net_price.private': 9000,
+			},
+		]
+		with self.settings(SCORECARD_API_KEY='test-key'):
+			response = self.client.get('/api/colleges/', {
+				'state': 'MA',
+				'type': 'public',
+				'max_price': '15000',
+				'program': 'Computer Science',
+			})
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.assertEqual([college['name'] for college in response.data['results']], ['Public City College'])
+		self.assertEqual(response.data['results'][0]['ownership'], 'Public')
+		get_program_school_codes.assert_called_once_with({'1101', '1107', '1108', '1109', '1110'})
+
+	def test_school_type_filter_requires_scorecard_data(self):
+		response = self.client.get('/api/colleges/', {'type': 'public'})
+
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertIn('requires College Scorecard data', response.data['detail'])
+
+
+class SavedCollegeTests(APITestCase):
+	def setUp(self):
+		self.user = get_user_model().objects.create_user(username='savedstudent', password='test-password')
+		self.other_user = get_user_model().objects.create_user(username='otherstudent', password='test-password')
+
+	def test_saved_college_is_private_to_its_user(self):
+		self.client.force_authenticate(user=self.user)
+		response = self.client.post('/api/saved-colleges/', {
+			'id': 101,
+			'name': 'Boston University',
+			'location': 'Boston, MA',
+			'website_url': 'https://www.bu.edu/',
+			'ownership': 'Private',
+			'net_price': 36503,
+		}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+		self.client.force_authenticate(user=self.other_user)
+		other_response = self.client.get('/api/saved-colleges/')
+		self.assertEqual(other_response.data['results'], [])
+		self.assertEqual(SavedCollege.objects.count(), 1)
+
+	def test_saved_college_rejects_unsafe_website(self):
+		self.client.force_authenticate(user=self.user)
+		response = self.client.post('/api/saved-colleges/', {
+			'id': 101,
+			'name': 'Example College',
+			'website_url': 'javascript:alert(1)',
+		}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertEqual(SavedCollege.objects.count(), 0)
+
+	def test_anonymous_user_cannot_save_college(self):
+		response = self.client.post('/api/saved-colleges/', {
+			'id': 101,
+			'name': 'Example College',
+		}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+	def test_signed_in_browser_can_save_with_csrf_token(self):
+		client = Client(enforce_csrf_checks=True)
+		client.force_login(self.user)
+		client.get('/quiz/')
+		csrf_token = client.cookies['csrftoken'].value
+
+		response = client.post(
+			'/api/saved-colleges/',
+			json.dumps({'id': 101, 'name': 'Boston University'}),
+			content_type='application/json',
+			HTTP_X_CSRFTOKEN=csrf_token,
+		)
+
+		self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+		self.assertEqual(SavedCollege.objects.get(user=self.user).name, 'Boston University')
+
+
+class QuizHistoryTests(APITestCase):
+	@override_settings(SCORECARD_API_KEY='')
+	def test_authenticated_match_is_saved_to_quiz_history(self):
+		user = get_user_model().objects.create_user(username='quizstudent', password='test-password')
+		College.objects.create(
+			name='History College',
+			location='Boston, MA',
+			setting='urban',
+			net_price_estimate=12000,
+			majors='computer science',
+		)
+		client = Client(enforce_csrf_checks=True)
+		client.force_login(user)
+		client.get('/quiz/')
+		csrf_token = client.cookies['csrftoken'].value
+
+		response = client.post(
+			'/api/match/',
+			json.dumps({
+				'track': 'freshman',
+				'preferences': {'majors': ['Computer Science'], 'states': ['MA']},
+			}),
+			content_type='application/json',
+			HTTP_X_CSRFTOKEN=csrf_token,
+		)
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		history = QuizHistory.objects.get(user=user)
+		self.assertEqual(history.answers['preferences']['majors'], ['Computer Science'])
+		self.assertEqual(history.results[0]['name'], 'History College')
 
 
 @override_settings(SCORECARD_API_KEY='test-key')

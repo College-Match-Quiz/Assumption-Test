@@ -416,6 +416,31 @@ main #major-other { width: 100%; min-height: 44px; padding: 10px 12px !important
 .quiz-page .quiz-result strong { color: #e7edf5; font-size: 12px; }
 .quiz-page .quiz-result ul { color: #aeb9c4; }
 .quiz-page .quiz-restart { color: #b4d9c3; }
+.login-save-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 14px;
+    padding: 9px 15px;
+    border: 1px solid rgba(228, 183, 92, .55);
+    border-radius: 999px;
+    background: linear-gradient(135deg, #e4b75c, #f3d18a);
+    box-shadow: 0 5px 16px rgba(0, 0, 0, .2);
+    color: #18271f !important;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.2;
+    text-decoration: none !important;
+    transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
+}
+.login-save-link::before { content: "♡"; font-size: 15px; line-height: 1; }
+.login-save-link:hover {
+    transform: translateY(-1px);
+    background: linear-gradient(135deg, #f0cc7e, #f8dea7);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, .25);
+}
+.login-save-link:focus-visible { outline: 2px solid #f3d18a; outline-offset: 3px; }
+select option { color: #17202a; }
 
 @media (max-width: 760px) {
     header > div { padding-inline: 16px !important; }

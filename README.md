@@ -10,6 +10,7 @@ Install the dependencies, copy the example to `.env`, enter the key in that file
 py -m pip install -r requirements.txt
 Copy-Item .env.example .env
 notepad .env
+py manage.py migrate
 py manage.py runserver
 ```
 
@@ -21,6 +22,8 @@ The results page includes optional AI-generated fit insights for the matched col
 
 The Gemini free tier may use submitted content to improve Google's products. Insights send quiz preferences and match details only when a student clicks the insight button; do not send personally identifying student information unless you have the appropriate consent and approval. Keep the key server-side in `.env`, never in browser code. AI insights are limited to five requests per hour per client IP and should be checked against each college's current information. Existing deployments can continue to use `OPENAI_API_KEY` and `OPENAI_MODEL`, or set `AI_API_BASE_URL` and `AI_MODEL` for a compatible provider.
 
-The endpoints are `POST /api/match/` for quiz matches, `POST /api/insights/` for optional AI explanations, and `GET /api/colleges/` for the paginated university directory. The directory accepts `q`, `setting`, `max_price`, `page`, and `page_size` query parameters. Without a Scorecard key, it clearly identifies results as local institution records.
+The endpoints are `POST /api/match/` for quiz matches, `POST /api/insights/` for optional AI explanations, and `GET /api/colleges/` for the paginated university directory. The directory accepts `q`, `state`, `setting`, `type`, `max_price`, `program`, `page`, and `page_size` query parameters. Without a Scorecard key, it clearly identifies results as local institution records; school-type filtering requires Scorecard ownership data.
+
+Students can sign up or log in to save colleges from quiz results or the university directory. When a signed-in student completes a quiz, Unify stores the answers and top matches in their private Past Quizzes page. Saved schools are available at `/saved/`, and quiz history is available at `/history/`; these records are scoped to the signed-in account.
 
 Without `SCORECARD_API_KEY`, the quiz uses the local college database and labels results accordingly. If the configured Scorecard API is unavailable, the endpoint reports an error instead of silently switching to local data.
